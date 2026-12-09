@@ -2,6 +2,7 @@ import os
 import time
 import random
 import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import googleapiclient.discovery
 import googleapiclient.errors
 from googleapiclient.http import MediaFileUpload
@@ -11,37 +12,79 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 
 from src.utils.discord import ping_error
 
-# Target publish slots in UTC (7:00 AM EDT = 11:00 UTC, 7:00 PM EDT = 23:00 UTC)
-_PUBLISH_SLOTS_UTC = [11, 23]
-_MIN_PROCESSING_BUFFER_SECONDS = 2700  # Minimum 45 minutes buffer before public release
+
+class _USEasternFallbackTZ(datetime.tzinfo):
+    """Pure-stdlib US Eastern (EST/EDT) fallback when system tzdata is absent (e.g., Windows)."""
+
+    def utcoffset(self, dt):
+        return datetime.timedelta(hours=-5) + self.dst(dt)
+
+    def dst(self, dt):
+        if dt is None or dt.year is None:
+            return datetime.timedelta(0)
+        # US DST: 2nd Sunday in March at 02:00 -> 1st Sunday in November at 02:00
+        mar1 = datetime.datetime(dt.year, 3, 1)
+        dst_start = mar1 + datetime.timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=2)
+        nov1 = datetime.datetime(dt.year, 11, 1)
+        dst_end = nov1 + datetime.timedelta(days=(6 - nov1.weekday()) % 7, hours=2)
+        naive = dt.replace(tzinfo=None)
+        if dst_start <= naive < dst_end:
+            return datetime.timedelta(hours=1)
+        return datetime.timedelta(0)
+
+    def tzname(self, dt):
+        return "EDT" if self.dst(dt) else "EST"
+
+
+def _get_us_eastern_tz():
+    try:
+        return ZoneInfo("America/New_York")
+    except (ZoneInfoNotFoundError, Exception):
+        return _USEasternFallbackTZ()
+
+
+# Target US Eastern (America/New_York) peak slots — automatically handles EST (UTC-5) and EDT (UTC-4).
+# Default: 11:00 AM ET (8:00 AM PT, morning/lunch overlap) and 7:00 PM ET (4:00 PM PT, evening prime time).
+_US_EASTERN_TZ = _get_us_eastern_tz()
+_PUBLISH_SLOTS_ET = [
+    int(h.strip())
+    for h in os.getenv("PUBLISH_SLOTS_ET", "11,19").split(",")
+    if h.strip().isdigit()
+] or [11, 19]
+_MIN_PROCESSING_BUFFER_SECONDS = 1800  # Minimum 30 minutes buffer before public release
 
 def get_publish_at():
     """
     Returns the next optimal scheduled publish slot as an ISO 8601 UTC string.
-    High-traffic slots: 11:00 UTC (7:00 AM EDT) and 23:00 UTC (7:00 PM EDT).
-    
-    Guarantees a minimum processing buffer of 45 minutes so YouTube has sufficient
+    High-traffic US slots in America/New_York (auto-adjusts for EST/EDT):
+    11:00 AM ET (8:00 AM PT) and 7:00 PM ET (4:00 PM PT).
+
+    Guarantees a minimum processing buffer of 30 minutes so YouTube has sufficient
     lead time to transcode 1080p, process subtitles, verify content, and index the
     Short into recommendation clusters before going Public.
     """
-    now = datetime.datetime.utcnow()
-    today = now.date()
-    tomorrow = today + datetime.timedelta(days=1)
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_et = now_utc.astimezone(_US_EASTERN_TZ)
+    today_et = now_et.date()
+    tomorrow_et = today_et + datetime.timedelta(days=1)
 
     candidate_slots = []
-    for d in [today, tomorrow]:
-        for hour in _PUBLISH_SLOTS_UTC:
-            candidate_slots.append(datetime.datetime(d.year, d.month, d.day, hour, 0, 0))
+    for d in (today_et, tomorrow_et):
+        for hour in sorted(_PUBLISH_SLOTS_ET):
+            slot_et = datetime.datetime(d.year, d.month, d.day, hour, 0, 0, tzinfo=_US_EASTERN_TZ)
+            candidate_slots.append(slot_et.astimezone(datetime.timezone.utc))
 
     # Find first slot that is at least MIN_PROCESSING_BUFFER into the future
-    for slot in candidate_slots:
-        diff = (slot - now).total_seconds()
+    for slot_utc in candidate_slots:
+        diff = (slot_utc - now_utc).total_seconds()
         if diff >= _MIN_PROCESSING_BUFFER_SECONDS:
-            return slot.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            return slot_utc.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     # Fallback to tomorrow's earliest slot if loop somehow completes
-    fallback = datetime.datetime(tomorrow.year, tomorrow.month, tomorrow.day, _PUBLISH_SLOTS_UTC[0], 0, 0)
-    return fallback.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    fallback_et = datetime.datetime(
+        tomorrow_et.year, tomorrow_et.month, tomorrow_et.day, sorted(_PUBLISH_SLOTS_ET)[0], 0, 0, tzinfo=_US_EASTERN_TZ
+    )
+    return fallback_et.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 # Rotated engagement CTAs — keyed by category to feel contextually human

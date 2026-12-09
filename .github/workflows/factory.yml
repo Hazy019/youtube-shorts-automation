@@ -2,8 +2,11 @@ name: Daily Hazy Chanel Factory
 
 on:
   schedule:
-    - cron: '30 8 * * *'   # 08:30 UTC (4:30 AM EDT) — 2.5h render lead before 11:00 UTC / 7:00 AM EDT peak slot
-    - cron: '30 20 * * *'  # 20:30 UTC (4:30 PM EDT) — 2.5h render lead before 23:00 UTC / 7:00 PM EDT peak slot
+    # Off-peak minute (:14) avoids GitHub Actions :00/:30 cron queue spikes.
+    # 14:14 UTC = 9:14 AM EST / 10:14 AM EDT (10:14 PM GMT+8) -> YouTube publishes at 11:00 AM ET (8:00 AM PT)
+    - cron: '14 14 * * *'
+    # 22:14 UTC = 5:14 PM EST / 6:14 PM EDT (6:14 AM GMT+8) -> YouTube publishes at 7:00 PM ET (4:00 PM PT)
+    - cron: '14 22 * * *'
   workflow_dispatch:
 
 # Prevents minute waste if a manual re-run or workflow_dispatch fires during a live run
