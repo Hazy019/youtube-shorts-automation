@@ -12,10 +12,14 @@ Ken Burns move, then staged in Remotion's public/media folder.
 import os
 import base64
 import subprocess
+import sys
 import time
 import urllib.parse
 
 import requests
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 W, H = 1080, 1920
 FPS = 30
@@ -26,20 +30,27 @@ PUBLIC_MEDIA = os.path.abspath("hazy-remotion-cloud/public/media")
 def _cloudflare(prompt, seed):
     """Workers AI.
 
-    flux-1-schnell → JSON {prompt, steps, seed}, image comes base64 in JSON.
-    SDXL           → JSON {prompt, width, height, num_steps}, image comes as bytes.
+    Model schemas differ and change over time (SDXL + Lightning were retired
+    on 2026-11-20). Current, verified set:
+
+      @cf/leonardo/lucid-origin  JSON {prompt, width, height} -> base64 in JSON
+      @cf/black-forest-labs/flux-1-schnell  JSON {prompt, steps} -> base64 in JSON
+                                              (rejects seed/width/height)
+      @cf/leonardo/phoenix-1.0   JSON {prompt, width, height} -> raw image bytes
+
+    None of them take a seed any more, so `seed` is only used for the prompt.
     """
     acct = (os.getenv("CF_ACCOUNT_ID") or "").strip()
     token = (os.getenv("CF_API_TOKEN") or "").strip()
     if not (acct and token):
         return None
 
+    # 832x1472 is 9:16, so the still is not cropped away on the vertical render.
+    portrait = {"width": 832, "height": 1472}
     attempts = [
-        ("@cf/black-forest-labs/flux-1-schnell",
-         {"prompt": prompt, "steps": 8, "seed": seed}),
-        ("@cf/stabilityai/stable-diffusion-xl-base-1.0",
-         {"prompt": prompt, "width": 832, "height": 1472,
-          "num_steps": 20, "seed": seed}),
+        ("@cf/leonardo/lucid-origin", {"prompt": prompt, **portrait}),
+        ("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt, "steps": 8}),
+        ("@cf/leonardo/phoenix-1.0", {"prompt": prompt, **portrait}),
     ]
     for mid, payload in attempts:
         url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{mid}"
