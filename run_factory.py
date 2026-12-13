@@ -38,6 +38,24 @@ def validate_render_url(url):
     # Check if any allowed domain is in the netloc
     return any(allowed in domain for allowed in ALLOWED_RENDER_DOMAINS)
 
+def retime_segments(segments, duration):
+    """Distribute segment timings across the real audio duration by spoken word count.
+
+    Fixes drift between the LLM's guessed timings and the final voiceover:
+    each segment stays on screen in proportion to what is actually said in it.
+    """
+    if not segments or duration <= 0:
+        return segments
+    weights = [max(1, len((s.get("voiceover") or "").split())) for s in segments]
+    total = sum(weights)
+    t = 0.0
+    for seg, w in zip(segments, weights):
+        d = duration * w / total
+        seg["start"] = round(t, 2)
+        seg["end"] = round(t + d, 2)
+        t += d
+    return segments
+
 def check_environment():
     """Verify critical environment variables are present before starting."""
     # Parse CLI flags
@@ -224,11 +242,15 @@ def produce_video(category, local_excludes=None, token_name='token_youtube.json'
     local_recovery_file = f"temp_recovery_{category}.json"
     temp_keys = []
 
+    # A topic requested by the user (/reel <topic>) must never be replaced by a
+    # stale recovery record, so recovery is bypassed in that case.
+    force_fresh = bool((os.getenv("REEL_TOPIC") or "").strip())
+
     try:
         import json
         # ── PRO MOVE: SELF-HEALING RECOVERY WITH POISON PILL PROTECTION ──────
         # Check local failsafe first to avoid burning Gemini tokens on DB failures
-        if os.path.exists(local_recovery_file):
+        if os.path.exists(local_recovery_file) and not force_fresh:
             print(f"♻️  LOCAL RECOVERY: Resuming interrupted job from {local_recovery_file}!")
             try:
                 with open(local_recovery_file, 'r', encoding='utf-8') as f:
@@ -257,7 +279,7 @@ def produce_video(category, local_excludes=None, token_name='token_youtube.json'
 
         if not full_package:
             # Check if we have a 'stuck' video in the database for this channel.
-            recovery_record = find_recovery_record(category)
+            recovery_record = None if force_fresh else find_recovery_record(category)
             if recovery_record:
                 rec_payload = recovery_record.get('payload') or {}
                 attempts = rec_payload.get('_recovery_attempts', 0) + 1
@@ -315,6 +337,8 @@ def produce_video(category, local_excludes=None, token_name='token_youtube.json'
             print("\nFACTORY HALTED: Voiceover generation failed.")
             ping_error(str(voice_error), "Voiceover Engine")
             return None, None, False
+        if duration:
+            retime_segments(viral_package['segments'], duration)
         temp_keys.append(extract_s3_key(audio_url))
 
         segment_queries = [
@@ -405,6 +429,40 @@ def produce_video(category, local_excludes=None, token_name='token_youtube.json'
                     if attempt == 2:
                         ping_error(f"Render download failed after 3 attempts: {e}", "Downloader")
                         return None, None, False
+
+        # REVIEW MODE (recommended for religious content): render only, no upload.
+        if os.getenv("SKIP_UPLOAD", "false").lower() in ("1", "true", "yes"):
+            import shutil
+            review_dir = os.path.abspath("review")
+            os.makedirs(review_dir, exist_ok=True)
+            review_file = os.path.join(review_dir, f"review_{category}_{int(time.time())}.mp4")
+            shutil.move(local_filename, review_file)
+            try:
+                with open(review_file[:-4] + ".json", "w", encoding="utf-8") as fh:
+                    json.dump({
+                        "topic": full_package.get("topic"),
+                        "title": full_package.get("title"),
+                        "description": full_package.get("description"),
+                        "tags": full_package.get("tags"),
+                    }, fh, ensure_ascii=False)
+            except Exception as e:
+                print(f"  ⚠ could not write meta: {e}")
+            print("\n[REVIEW MODE] SKIP_UPLOAD enabled -> upload skipped.")
+            print(f"  Video saved for review: {review_file}")
+            try:
+                with_supabase_retry(
+                    supabase.table("videos").update(
+                        {"tiktok_status": "REVIEW", "s3_video_url": review_file}
+                    ).eq("topic", full_package['topic'])
+                )
+            except Exception as e:
+                print(f"  Supabase review update skipped: {e}")
+            if os.path.exists(local_recovery_file):
+                try:
+                    os.remove(local_recovery_file)
+                except Exception:
+                    pass
+            return topic, viral_package['title'], False
 
         print("\n[STEP 1/2] Initiating YouTube Upload...")
         from src.api.youtube import get_publish_at
@@ -541,17 +599,13 @@ def start_factory():
     print("HAZY MULTI-CHANNEL FACTORY STARTING (PARALLEL v14)...\n" + "="*40)
     
     
-    # Define channel configurations — 2 accounts, 2 videos per run
+    # Channel configuration (single Islamic / Gulf channel)
+    # Set YOUTUBE_TOKEN_FILE / CHANNEL_NAME in .env if needed.
     channels = [
         {
-            "name": "Hazy Insight",
-            "token": "token_youtube_hazy.json",
-            "categories": ["general"]
-        },
-        {
-            "name": "Hazy US",
-            "token": "token_youtube_us.json",
-            "categories": ["us-centric"]
+            "name": os.getenv("CHANNEL_NAME", "Noor AlYaqeen"),
+            "token": os.getenv("YOUTUBE_TOKEN_FILE", "token_youtube_hazy.json"),
+            "categories": ["islamic"]
         }
     ]
 

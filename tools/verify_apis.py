@@ -13,7 +13,7 @@ load_dotenv()
 def verify_pexels():
     key = os.getenv("PEXELS_API_KEY")
     if not key:
-        print("❌ PEXELS_API_KEY missing.")
+        print("?? PEXELS_API_KEY missing.")
         return False
     
     url = "https://api.pexels.com/videos/search?query=nature&per_page=1"
@@ -21,19 +21,38 @@ def verify_pexels():
     try:
         r = requests.get(url, headers=headers, timeout=10)
         if r.status_code == 200:
-            print("✅ Pexels API: Valid")
+            print("? Pexels API: Valid")
             return True
         else:
-            print(f"❌ Pexels API: Invalid (Status {r.status_code})")
+            print(f"? Pexels API: Invalid (Status {r.status_code})")
             return False
     except Exception as e:
-        print(f"❌ Pexels API: Request failed: {e}")
+        print(f"? Pexels API: Request failed: {e}")
+        return False
+
+def verify_pixabay():
+    key = os.getenv("PIXABAY_API_KEY")
+    if not key:
+        print("?? PIXABAY_API_KEY missing.")
+        return False
+    url = f"https://pixabay.com/api/videos/?key={key}&q=nature&per_page=3"
+    try:
+        r = requests.get(url, timeout=10)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("hits") is not None:
+                print("? Pixabay API: Valid")
+                return True
+        print(f"? Pixabay API: Invalid (Status {r.status_code})")
+        return False
+    except Exception as e:
+        print(f"? Pixabay API: Request failed: {e}")
         return False
 
 def verify_gemini():
     key = os.getenv("GEMINI_API_KEY")
     if not key:
-        print("❌ GEMINI_API_KEY missing.")
+        print("? GEMINI_API_KEY missing.")
         return False
     
     # We use a very cheap model check or a dummy request
@@ -41,22 +60,27 @@ def verify_gemini():
     # A full check would require calling a model, which costs tokens (though minimal)
     # For pre-flight, let's just assume if it's 30+ chars it's present.
     if len(key) < 20:
-        print("❌ GEMINI_API_KEY: Looks invalid (too short)")
+        print("? GEMINI_API_KEY: Looks invalid (too short)")
         return False
     
-    print("✅ Gemini API Key: Present")
+    print("? Gemini API Key: Present")
     return True
 
 def main():
-    print("🔍 PRE-FLIGHT API VERIFICATION...")
+    print("?? PRE-FLIGHT API VERIFICATION...")
     p = verify_pexels()
+    px = verify_pixabay()
     g = verify_gemini()
+
+    media_ok = p or px
+    if not media_ok:
+        print("? No stock video API available. Set PIXABAY_API_KEY (recommended) or PEXELS_API_KEY.")
     
-    if p and g:
-        print("🚀 All critical APIs are healthy.")
+    if media_ok and g:
+        print("? All critical APIs are healthy.")
         exit(0)
     else:
-        print("🛑 API Verification FAILED. Blocking factory to save resources.")
+        print("?? API Verification FAILED. Blocking factory to save resources.")
         exit(1)
 
 if __name__ == "__main__":

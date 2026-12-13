@@ -26,6 +26,7 @@ RETRY LOGIC:
 """
 
 import os
+import re
 import time
 import random
 import shutil
@@ -53,12 +54,22 @@ MAX_TTS_RETRIES = 3
 # Tuning philosophy:
 #   Rate:  Slower speech = sounds more human. AI defaults are too fast.
 #   Pitch: Slightly lower = warmer, less sharp/synthetic.
+# Edge-TTS voice pool
+# Default: Arabic (Gulf-friendly, clear). Override with env TTS_VOICE / TTS_LANG / TTS_RATE / TTS_PITCH.
 EDGE_TTS_VOICES = [
-    {"name": "en-US-AvaNeural",      "rate": "-4%",  "pitch": "-2Hz"},  # EXCELLENT: High retention, clear
-    {"name": "en-US-EmmaNeural",     "rate": "-3%",  "pitch": "-1Hz"},  # GREAT: Natural, conversational
-    {"name": "en-US-AndrewNeural",   "rate": "-5%",  "pitch": "-3Hz"},  # GOOD: Deep, authoritative
-    {"name": "en-US-SteffanNeural",  "rate": "-5%",  "pitch": "-2Hz"},  # GOOD: Storyteller
-    {"name": "en-US-BrianMultilingualNeural", "rate": "-4%", "pitch": "-1Hz"}, # Clear, deliberate
+    {"name": "ar-SA-HamedNeural",   "rate": "-4%", "pitch": "-1Hz"},
+    {"name": "ar-SA-ZariyahNeural", "rate": "-3%", "pitch": "+0Hz"},
+    {"name": "ar-AE-HamdanNeural",  "rate": "-4%", "pitch": "-1Hz"},
+    {"name": "ar-AE-FatimaNeural",  "rate": "-3%", "pitch": "+0Hz"},
+    {"name": "ar-KW-FahedNeural",   "rate": "-4%", "pitch": "-1Hz"},
+    {"name": "ar-KW-NouraNeural",   "rate": "-3%", "pitch": "+0Hz"},
+]
+
+# Optional English fallback voices
+EDGE_TTS_VOICES_EN = [
+    {"name": "en-US-AvaNeural",      "rate": "-4%",  "pitch": "-2Hz"},
+    {"name": "en-US-AndrewNeural",   "rate": "-5%",  "pitch": "-3Hz"},
+    {"name": "en-US-BrianMultilingualNeural", "rate": "-4%", "pitch": "-1Hz"},
 ]
 
 
@@ -97,23 +108,24 @@ async def _generate_edge_tts_async(text: str, output_file: str, voice_config: di
 
 def _pick_edge_voice(category: str, exclude: list = None) -> dict:
     """
-    Pick the best Edge-TTS voice for the category, excluding already-tried voices.
-    Prioritizes the most human-sounding voices per content type.
+    Pick the best Edge-TTS voice, excluding already-tried voices.
+    Env overrides: TTS_VOICE (exact name), TTS_LANG ('ar' or 'en'), TTS_RATE, TTS_PITCH.
+    Default is Arabic for Gulf-targeted Islamic content.
     """
     exclude = exclude or []
     exclude_names = {v["name"] for v in exclude}
 
-    # PRO MOVE: Channel Identity Isolation
-    # Hazy US gets 'Ava' (Modern/Fast) | Hazy Insight gets 'Emma' or 'Steffan' (Storytelling)
-    if category == "us-centric":
-        pool = [v for v in EDGE_TTS_VOICES if "Ava" in v["name"] and v["name"] not in exclude_names]
-    else:
-        pool = [v for v in EDGE_TTS_VOICES if ("Emma" in v["name"] or "Steffan" in v["name"]) and v["name"] not in exclude_names]
+    forced = (os.getenv("TTS_VOICE") or "").strip()
+    if forced and forced not in exclude_names:
+        return {
+            "name": forced,
+            "rate": os.getenv("TTS_RATE", "-4%"),
+            "pitch": os.getenv("TTS_PITCH", "-1Hz"),
+        }
 
-    # If preferred pool is exhausted, fall back to any remaining voice
-    if not pool:
-        pool = [v for v in EDGE_TTS_VOICES if v["name"] not in exclude_names]
-
+    lang = (os.getenv("TTS_LANG") or "ar").lower()
+    voices = EDGE_TTS_VOICES if lang.startswith("ar") else EDGE_TTS_VOICES_EN
+    pool = [v for v in voices if v["name"] not in exclude_names]
     return random.choice(pool) if pool else None
 
 
@@ -224,6 +236,24 @@ def generate_voiceover(script_text: str, category: str = "general"):
     except Exception as e:
         os.remove(local_file)
         return None, 0, [], f"Failed to read audio duration: {e}"
+
+    # Fallback: some voices (e.g. Arabic) emit no WordBoundary events.
+    # Estimate per-word timings proportional to word length so karaoke captions still work.
+    if not word_timestamps:
+        words = [w for w in re.split(r"\s+", script_text.strip()) if w]
+        if words:
+            weights = [max(1, len(w)) for w in words]
+            total = sum(weights)
+            t = 0.0
+            for w, wt in zip(words, weights):
+                d = duration_seconds * (wt / total)
+                word_timestamps.append({
+                    "word": w,
+                    "start": round(t, 3),
+                    "duration": round(d, 3),
+                })
+                t += d
+            print(f"  Edge-TTS: estimated {len(word_timestamps)} word timestamps (voice returned no WordBoundary events).")
 
     render_mode = os.getenv("RENDER_MODE", "local").lower()
     bucket_name = os.getenv("BUCKET_NAME")

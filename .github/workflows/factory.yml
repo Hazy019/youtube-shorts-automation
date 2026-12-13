@@ -92,7 +92,9 @@ jobs:
           # [ -z "${{ secrets.AWS_SECRET_ACCESS_KEY }}"   ] && MISSING+=("AWS_SECRET_ACCESS_KEY")
           # [ -z "${{ secrets.BUCKET_NAME }}"             ] && MISSING+=("BUCKET_NAME")
           # [ -z "${{ secrets.SERVE_URL }}"               ] && MISSING+=("SERVE_URL")
-          [ -z "${{ secrets.PEXELS_API_KEY }}"          ] && MISSING+=("PEXELS_API_KEY")
+          if [ -z "${{ secrets.PEXELS_API_KEY }}" ] && [ -z "${{ secrets.PIXABAY_API_KEY }}" ]; then
+            MISSING+=("PEXELS_API_KEY_or_PIXABAY_API_KEY")
+          fi
           [ -z "${{ secrets.TOKEN_YOUTUBE_HAZY }}"      ] && MISSING+=("TOKEN_YOUTUBE_HAZY")
           [ -z "${{ secrets.TOKEN_YOUTUBE_US }}"        ] && MISSING+=("TOKEN_YOUTUBE_US")
           [ -z "${{ secrets.DRIVE_TOKEN_JSON }}"        ] && MISSING+=("DRIVE_TOKEN_JSON")

@@ -1,13 +1,20 @@
 import os
 import re
+import sys
 import json
 import time
 import random
+import requests
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Windows consoles default to cp1252 and crash on Arabic/emoji output.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # ══════════════════════════════════════════════════════════════════
 # VERIFIED MODEL IDs — from your Google AI Studio dashboard
@@ -267,73 +274,76 @@ def fetch_used_topics(category=None, limit=75):
 # ══════════════════════════════════════════════════════════════════
 
 _JSON_SCHEMA_EXAMPLE = """{
-  "topic": "The $81M Bank Typo Hack",
-  "category": "us-centric",
-  "hook_style": "number",
-  "search_keyword": "Cyber Security Hacker",
-  "backup_keywords": ["Bank Vault Security", "Server Room Dark"],
-  "title": "A Single Typo Cost Hackers $81 Million",
-  "description": "In 2016, hackers nearly stole $1 billion from a national bank until a single misspelled word triggered an alarm. Here is how the impossible heist was caught.\\n\\n#shorts #cybersecurity #techfacts",
-  "pinned_comment": "Fun fact: The hackers misspelled 'foundation' as 'fandation' on transfer #5. Would you have caught it?",
-  "tags": ["shorts","cybersecurity","heist","tech facts","bank hack","money","history","crazy stories","explained"],
+  "topic": "سكينة القلب عند ضيق الصدر",
+  "category": "islamic",
+  "hook_style": "verse",
+  "verse_ref": "13:28",
+  "search_keyword": "peaceful nature sky",
+  "backup_keywords": ["quran peaceful mosque", "sunrise clouds calm", "calm ocean sunset"],
+  "title": "آية واحدة تُطفئ القلق",
+  "description": "تذكير قصير يطمئن القلب ويردّ الروح إلى ربها.\n\n#القرآن #تذكير #سكينة #نور_اليقين #shorts",
+  "pinned_comment": "اكتب «آمين» إذا لمستك الرسالة، وشاركها مع من تحب.",
+  "tags": ["القرآن", "تذكير", "سكينة", "رقائق", "أذكار", "نور اليقين", "إسلاميات", "shorts", "quran", "islamic reminder"],
   "segments": [
     {
       "role": "hook",
       "start": 0.0,
-      "end": 2.5,
-      "text": "TYPO HACK",
-      "voiceover": "A one-letter typo stopped an eighty-million-dollar cyber heist.",
-      "visual_query": "bank vault digital security hacker code",
+      "end": 3.0,
+      "text": "للقلق دواء",
+      "voiceover": "إذا ضاق صدرك... فاسمع هذه الآية.",
+      "visual_query": "peaceful sunrise sky clouds",
       "text_effect": "pop",
       "position": "top",
-      "highlight_word": "TYPO"
+      "highlight_word": "دواء"
     },
     {
       "role": "stakes",
-      "start": 2.5,
-      "end": 7.0,
-      "text": "BANK BREACH",
-      "voiceover": "In 2016, hackers infiltrated the central bank of Bangladesh.",
-      "visual_query": "server room flashing led lights dark",
+      "start": 3.0,
+      "end": 9.0,
+      "text": "مو شغلك",
+      "voiceover": "تعبان من كثر التفكير... وتحس أن ما في أحد يفهمك؟",
+      "visual_query": "calm ocean waves sunset",
       "text_effect": "typewriter",
       "position": "center",
-      "highlight_word": "BREACH"
+      "highlight_word": "التفكير"
     },
     {
       "role": "build",
-      "start": 7.0,
+      "start": 9.0,
       "end": 28.0,
-      "text": "FED SERVERS",
-      "voiceover": "They routed dozens of fake payment requests through Federal Reserve servers in New York.",
-      "visual_query": "financial stock ticker digital data",
-      "text_effect": "glitch",
+      "text": "اسمع الآية",
+      "voiceover": "قال الله: [VERSE]... تخيّل قلبك يرتاح لما يذكر ربه.",
+      "visual_query": "beautiful mosque soft light",
+      "text_effect": "glow",
       "position": "center",
-      "highlight_word": "SERVERS"
+      "highlight_word": "يرتاح",
+      "reference": "الرعد 28"
     },
     {
       "role": "payoff",
       "start": 28.0,
       "end": 42.0,
-      "text": "MISSPELLED",
-      "voiceover": "Their fifth transfer misspelled foundation as fandation... triggering alarms instantly.",
-      "visual_query": "keyboard typing closeup red error screen",
-      "text_effect": "glow",
+      "text": "طمأنينة",
+      "voiceover": "الطمأنينة مو شي تشتريه... شي يرجع لك كل ما ذكرت الله.",
+      "visual_query": "peaceful nature forest light",
+      "text_effect": "slide",
       "position": "center",
-      "highlight_word": "MISSPELLED"
+      "highlight_word": "الطمأنينة"
     },
     {
       "role": "button",
       "start": 42.0,
       "end": 48.0,
-      "text": "ESCAPED CASH",
-      "voiceover": "How much cash did they escape with before the plug was pulled?",
-      "visual_query": "money stacks counting currency",
+      "text": "شاركها",
+      "voiceover": "إذا وصلت لقلبك... اكتب آمين، وأرسلها لواحد يحتاجها الليلة.",
+      "visual_query": "night sky stars calm",
       "text_effect": "bounce",
       "position": "bottom",
-      "highlight_word": "CASH"
+      "highlight_word": "آمين"
     }
   ]
 }"""
+
 
 
 
@@ -352,84 +362,48 @@ def build_master_prompt(
     with a plain string (JSON schema example). The plain string is never
     inside the f-string, so its curly braces cannot trigger format errors.
     """
-    dynamic_section = f"""You are the head scriptwriter for a high-retention YouTube Shorts channel called Hazy Insight, which produces 30-45 second trivia and news explainer videos.
-Your ONLY job is to write scripts that survive the first 3 seconds and hold attention to the final second. You are graded on watch-through rate, not on information density.
+    dynamic_section = f"""أنت كاتب محتوى إسلامي محترف لقناة «نور اليقين» على يوتيوب شورتس.
+المطلوب: فيديو تذكير قرآني مؤثر (٣٠-٤٥ ثانية) موجّه لجمهور الخليج، بأسلوب هادئ يلمس القلب.
 
-CATEGORY: {category.upper()}
-THEME: {theme}
-SFX STYLE: {sfx_style}
-PACING: {pace_guide}
-AUDIENCE: US-based (use US slang, cultural references, and American-English).
+الفئة: {category.upper()}
+التوجيه/الموضوع: {theme}
+أسلوب المؤثرات الصوتية: {sfx_style}
+الإيقاع: {pace_guide}
+الجمهور: شباب وشابات الخليج، متعبون نفسياً، يبحثون عن الطمأنينة. لا توبيخ، لا وعظ مباشر، لغة دافئة وبسيطة.
 
-ANALYTICS FEEDBACK:
-{analytics_feedback if analytics_feedback else "No feedback yet — use YouTube Shorts best practices."}
+ملاحظات الأداء السابقة (استفد منها):
+{analytics_feedback if analytics_feedback else "لا توجد بيانات أداء بعد — اتبع أفضل الممارسات."}
 
-CRITICAL ANTI-REPETITION CONSTRAINT:
-DO NOT cover the same underlying historical incident, individual, experiment, heist, or scientific phenomenon as any of the items listed below. Even if you invent a brand new title, rephrase the hook, or approach it from an alternative angle, generating a topic covering these past subjects is STRICTLY FORBIDDEN:
+ممنوع تكرار هذه المواضيع (سبق نشرها):
 {forbidden_topics}
 
-DO NOT USE THE EXAMPLE TOPIC FROM THE SCHEMA.
+أعد الحزمة كاملة بصيغة JSON فقط، بلا أي نص خارج JSON.
 
-STYLE REFERENCE (match pacing and viral intensity, but DO NOT copy these topics):
+أمثلة على النَّفَس المطلوب (لا تنسخها حرفياً):
 {examples}
 
-══════════════════════════════════════════════════════════
-PART 1 — NON-NEGOTIABLE HOOK RULES (FIRST 3 SECONDS)
-══════════════════════════════════════════════════════════
-H1. The first sentence must be under 8 words.
-H2. The first sentence must be a specific, concrete, surprising CLAIM or NUMBER — never a setup, never a question, never a category label.
-H3. BANNED opening phrases (AUTO-REJECT and rewrite if generated):
-    "Did you know", "Here's why", "Let's talk about", "Today we're looking at",
-    "Have you ever wondered", "This is the story of", "Imagine if", "Wait, actually",
-    "So basically", "You see", "In a world where".
-H4. The hook must create a curiosity gap: state the claim boldly, withhold the full explanation for at least two more sentences.
-H5. HIGH-STAKES DRAMATIC FRAMING (ANTI-WIKIPEDIA): Frame the hook around immediate danger, extreme stakes, runaway algorithms, or an impossible paradox. Never write passive encyclopedia trivia.
+====================
+قواعد إلزامية
+====================
+١) topic: عنوان داخلي قصير (١-٢ كلمة) يصف الفكرة، بلا تكرار للمواضيع الممنوعة.
+٢) segments: خمس لقطات بالضبط بالأدوار: hook ثم stakes ثم build ثم payoff ثم button، وكل لقطة فيها كل الحقول المطلوبة في المثال.
+٣) النص المكتوب (text): ١-٣ كلمات فقط لكل لقطة، كبير وواضح، بلا جُمل طويلة.
+٤) التعليق الصوتي (voiceover): عربية فصحى مبسّطة، مجموع الفيديو ٧٠-١١٠ كلمات، جُمل قصيرة تنفَّس.
+٥) اللقطة الأولى (hook) لازم توقف التمرير في أول ٣ ثوانٍ: سؤال، أو مفارقة، أو وعد صادق.
+٦) الآية: اختر آية واحدة تناسب الموضوع، واكتب [VERSE] مكان نصها في اللقطة الثالثة (build)، واملأ verse_ref بصيغة "سورة:آية" بالأرقام مثل "13:28".
+٧) لا تكتب نص الآية من ذاكرتك في أي حقل — [VERSE] فقط، لأن النظام يجلب النص الرسمي تلقائياً.
+٨) حقل reference في لقطة build: اسم السورة ورقم الآية بالعربية (مثال: "الرعد 28").
+٩) visual_query: كلمات إنجليزية (٢-٥) لمشاهد طبيعية هادئة من Pexels تناسب كل لقطة (سماء، بحر، جبال، مسجد، غيوم، نجوم). لا وجوه ولا حشود.
+١٠) title: عنوان يوتيوب جاذب بلا مبالغة، أقل من ٦٠ حرفاً.
+١١) description: سطرين + سؤال للتفاعل + من ٥ إلى ٨ هاشتاقات عربية + #shorts.
+١٢) tags: ١٠-١٥ كلمة مفتاحية عربية/إنجليزية (quran, islamic reminder, تذكير...).
+١٣) pinned_comment: تعليق مثبّت يدعو للتفاعل ويذكّر بكتابة «آمين» أو مشاركة الفيديو.
+١٤) التوقيت: hook ينتهي عند ٣.٥ ثانية كحد أقصى، والمجموع لا يتجاوز ٤٥ ثانية، ولا تتداخل الأوقات.
+١٥) text_effect من: pop, glitch, typewriter, bounce, glow, slide. وposition من: top, center, bottom.
+١٦) highlight_word: كلمة واحدة من text تُبرز على الشاشة.
 
-══════════════════════════════════════════════════════════
-PART 2 — 5-STAGE NARRATIVE STRUCTURE (MANDATORY IN THIS ORDER)
-══════════════════════════════════════════════════════════
-Every video MUST contain exactly 5 to 6 segments following this structure:
-1. HOOK (role: "hook", 1 sentence, <8 words) — the surprising claim or number.
-2. STAKES (role: "stakes", 1 sentence) — why this claim matters or what's at risk / who it affects.
-3. BUILD (role: "build", 1-2 sentences) — deliver the explanation, escalating specificity, one new fact per sentence, never repeat a fact.
-4. PAYOFF (role: "payoff", 1 sentence) — the jaw-dropping resolution that fully answers the hook's curiosity gap.
-5. BUTTON (role: "button", 1 sentence) — THE INFINITE SEAMLESS LOOP: Craft the final sentence so it flows naturally and grammatically straight back into the opening HOOK sentence (e.g. ending with "And the wildest part? It all traces back to...", leading seamlessly into the hook replay). This makes the replay completely seamless and boosts retention above 100%. NEVER use generic "Like and subscribe" or "Comment down below" CTAs.
-
-══════════════════════════════════════════════════════════
-PART 3 — VISUAL SYNC REQUIREMENT (FOR EVERY SEGMENT)
-══════════════════════════════════════════════════════════
-For EVERY segment, you MUST output a `visual_query` field:
-- A concrete, literal, filmable search term (2-5 words) for stock footage that matches what is being SAID at that exact moment.
-- Bad: "science concept", "technology idea", "money problem".
-- Good: "bank vault digital security hacker code", "scientist pipette lab closeup", "server room flashing led lights dark".
-
-══════════════════════════════════════════════════════════
-PART 4 — PACING & WORD BUDGET (EDGE-TTS VOICE OPTIMIZATION)
-══════════════════════════════════════════════════════════
-W1. TOTAL SCRIPT WORD COUNT: 70 to 105 words total across all segments.
-    (Approx 2.2 words/second at natural TTS pace, leaving room for dramatic pauses).
-    Target duration is EXACTLY 35.0 to 45.0 seconds.
-W2. One idea per sentence. No compound sentences stacking two facts.
-W3. Average sentence length: 8-14 words. Short sentences hit harder.
-W4. Use "..." (ellipsis) for dramatic pauses (600ms silence). Use 1-2 per video.
-W5. Use contractions always: "it's", "they've", "didn't", "can't", "you'd".
-W6. NO "AI SLOP" words: Unleash, Delve, Uncover, Secrets, Mysterious, Testament,
-    Shrouded, Landscape, Embark, Journey, Realm, Tapestry, Vibrant, Elevate, Revolutionize.
-
-══════════════════════════════════════════════════════════
-PART 5 — METADATA & VISUAL CAPTION RULES
-══════════════════════════════════════════════════════════
-R1. topic: Short internal topic name ending in "..."
-R2. title: Punchy viral title under 50 characters, leading with the hook's core claim.
-R3. description: 50-80 words max. 2-3 engaging, conversational sentences summarizing the core story + exactly 3 hashtags (#shorts and 2 topic hashtags).
-R4. pinned_comment: Unique bonus trivia fact or high-engagement discussion question tailored to the topic.
-R5. tags: exactly 10 to 15 lowercase strings.
-R6. text (on-screen caption): 1-3 WORDS ONLY. Dynamic contextual topic label (e.g., "TYPO HACK", "BANK BREACH"). Never placeholder text.
-R7. text_effect: Cycle across segments: "pop", "glitch", "typewriter", "bounce", "glow", "slide".
-R8. position: "top" for hook, "center" for body, "bottom" for button/CTA.
-R9. highlight_word: One exact word from text that renders WHITE (others render gold).
-
-Return ONLY the JSON object. No preamble, no markdown, no explanation.
+إذا كان في التوجيه موضوع محدّد من المستخدم فالتزم به حرفياً ولا تحِد عنه.
+أعد JSON صحيحاً فقط. بلا أي شرح. بلا ```.
 """
 
     # Plain string concatenation — no f-string interpolation.
@@ -437,39 +411,85 @@ Return ONLY the JSON object. No preamble, no markdown, no explanation.
     return dynamic_section + _JSON_SCHEMA_EXAMPLE
 
 
-US_SUB_NICHES = [
-    ("CYBERSECURITY & DIGITAL HEISTS", "Zero-day exploits, dark web ransomware, casino/bank digital breaches, rogue code, and lost Bitcoin millions."),
-    ("FINANCIAL & WALL STREET ANOMALIES", "Flash crashes, ATM glitch incidents, runaway algorithmic trading, rogue traders, and bizarre economic loopholes."),
-    ("CLASSIFIED COLD WAR & BLACK PROJECTS", "Declassified Pentagon/CIA experiments, NORAD radar ghost incidents, nuclear close-calls, and bizarre military cover-ups."),
-    ("CRITICAL INFRASTRUCTURE & DISASTERS", "Massive blackout chain reactions, dam collapses, pipeline sabotages, and air traffic control near-misses in US history."),
-    ("BIZARRE LEGAL & STATE ANOMALIES", "Insane forgotten state laws, weird Supreme Court loopholes, outlawed everyday items (e.g. pinball ban), and bizarre courtroom heists."),
-    ("SILICON VALLEY & TECH SABOTAGE", "Corporate espionage, legendary prototype thefts, secret hardware backdoors, and the wild early days of internet hacking."),
-    ("AVIATION & AEROSPACE MYSTERIES", "Ghost planes over American skies, Skunk Works secrecy, supersonic flight anomalies, and mysterious desert radar incidents.")
+ISLAMIC_SUB_NICHES = [
+    ("آيات السكينة", "آية واحدة تُذهب القلق والحزن، مع موقف يعيشه المشاهد."),
+    ("أدعية الفرج", "دعاء مأثور قصير يواسي قلباً متعباً في لحظة ضيق."),
+    ("قصص القرآن", "مشهد من قصة قرآنية قصيرة يُستخرج منه درس عملي للحياة اليومية."),
+    ("أسماء الله الحسنى", "اسم واحد من أسماء الله يُشرح بمعناه العملي في حياة الإنسان."),
+    ("حسن الظن بالله", "تذكير بأن الفرج قريب، وموقف يبدّل نظرة المشاهد للبلاء."),
+    ("الرقائق", "كلمة قصيرة تليق بالقلب: زهد، يقين، توبة، بلا تخويف."),
+    ("الأذكار اليومية", "ذكر بسيط يفعله المشاهد في يومه (قبل النوم، عند الهم، بعد الفجر) بثمرته.")
 ]
 
-GENERAL_SUB_NICHES = [
-    ("DEEP OCEAN & MARINE ANOMALIES", "Abyssal zone creatures, deep-sea hydrothermal vent anomalies, colossal squid encounters, and bizarre oceanic phenomena."),
-    ("COGNITIVE NEUROSCIENCE & PSYCHOLOGY", "Rare neurological disorders (Capgras, Cotard's, alien hand syndrome), sensory hallucinations, and mind-bending cognitive experiments."),
-    ("FORGOTTEN HISTORY & LOST CIVILIZATIONS", "Untranslated ancient texts, subterranean cities, unexplainable archaeological relics, and vanished expeditions."),
-    ("EXTREME ASTROPHYSICS & PLANETARY SCIENCE", "Rogue exoplanets, fast radio bursts, solar superstorms, neutron star physics, and cosmic anomalies."),
-    ("ACCIDENTAL SCIENTIFIC DISCOVERIES & LAB ERRORS", "Lethal radiation mistakes, serendipitous chemistry breakthroughs, and dangerous laboratory anomalies."),
-    ("MEDIEVAL & HISTORICAL ODDITIES", "Mass psychogenic hysteria (dancing plagues), bizarre royal eccentricities, ancient biological warfare, and cryptic manuscripts."),
-    ("MICROSCOPIC & PARASITIC WARFARE", "Fungal mind-control (cordyceps), extreme extremophiles, tardigrade survival, and bacterial communication networks.")
-]
 
+
+QURAN_API = "https://api.alquran.cloud/v1/ayah/{ref}/ar"
+
+
+def _fetch_quran_ayah(ref):
+    """Fetch the exact Quran text for a 'surah:ayah' ref. Returns (text, surah_name, ayah) or None."""
+    try:
+        r = requests.get(QURAN_API.format(ref=ref), timeout=15)
+        if r.status_code != 200:
+            print(f"  Quran fetch: HTTP {r.status_code} for {ref}")
+            return None
+        d = (r.json() or {}).get("data") or {}
+        text = (d.get("text") or "").strip()
+        surah_name = ((d.get("surah") or {}).get("name") or "").strip()
+        ayah = d.get("numberInSurah")
+        if not text:
+            return None
+        return text, surah_name, ayah
+    except Exception as e:
+        print(f"  Quran fetch failed for {ref}: {e}")
+        return None
+
+
+def _enrich_with_quran(package):
+    """Replace [VERSE] with the exact verse text from a fixed source and attach references."""
+    ref = (package.get("verse_ref") or "").strip()
+    if not ref:
+        return package
+    fetched = _fetch_quran_ayah(ref)
+    if not fetched:
+        return package
+    text, surah_name, ayah = fetched
+    # Clean diacritics and the leading "سورة" for the on-screen reference
+    clean_name = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]", "", surah_name or "")
+    clean_name = clean_name.replace("سورة", "").replace("سُورَة", "").replace("سُورَةُ", "").strip()
+    display = f"{clean_name} {ayah}" if clean_name and ayah else ref
+    injected = False
+    for seg in package.get("segments", []):
+        for key in ("voiceover", "text"):
+            val = seg.get(key) or ""
+            if "[VERSE]" in val:
+                seg[key] = val.replace("[VERSE]", text)
+                injected = True
+        if seg.get("role") == "build" or seg.get("reference"):
+            seg["reference"] = display
+    desc = package.get("description") or ""
+    if display not in desc:
+        package["description"] = (desc.rstrip() + f"\n\n[QURAN] {display}").strip()
+    package["verse_text"] = text
+    package["verse_display"] = display
+    print(f"  Quran source: {display} ({'injected exact text' if injected else 'reference attached only'})")
+    return package
 
 def generate_full_package(category, local_excludes=None):
     """
     Generates a complete video production package via Gemini.
 
     Error handling strategy:
-      503 UNAVAILABLE  → capacity overload, NOT quota. Retry same model
+      503 UNAVAILABLE  - capacity overload, NOT quota. Retry same model
                          with exponential backoff up to MAX_503_RETRIES.
-      429 RPM limit    → wait the suggested retryDelay, retry same model.
-      429 daily quota  → skip to next model immediately (no wait will help).
-      404 NOT_FOUND    → model string invalid, skip immediately.
-      Auth error       → fatal, raise immediately.
+      429 RPM limit    - wait the suggested retryDelay, retry same model.
+      429 daily quota  - skip to next model immediately (no wait will help).
+      404 NOT_FOUND    - model string invalid, skip immediately.
+      Auth error       - fatal, raise immediately.
     """
+    # Force Islamic niche (single-channel Quran/reminder focus)
+    category = "islamic"
+
     raw_used = fetch_used_topics(category=category, limit=75)
     if local_excludes:
         for ex in local_excludes:
@@ -487,52 +507,40 @@ def generate_full_package(category, local_excludes=None):
     used_topics = used_topics[:60]
     feedback = fetch_analytics_feedback()
 
-    if category == "us-centric":
-        niche_name, niche_focus = random.choice(US_SUB_NICHES)
-        print(f"  🎯 [TOPIC ROTATION] Assigned Sub-Niche: {niche_name}")
-        theme = (
-            f"High-energy US & Tech stories with a dedicated focus today on [{niche_name}]: {niche_focus} "
-            f"Requirements: High stakes, suspenseful pacing, authentic US cultural terminology, and real consequences."
-        )
-        examples     = (
-            "- How a single zero-day bug shut down a major US oil pipeline for 6 days...\n"
-            "- The mystery of the guy who threw away a hard drive with $500M in Bitcoin into a landfill...\n"
-            "- How hackers used a connected aquarium thermometer to rob a US casino's database...\n"
-            "- The 1987 ATM glitch in Chicago that let people withdraw unlimited cash for 4 hours...\n"
-            "- Why the US government actually tried to outlaw pinball machines for 30 years...\n"
-            "- The classified code glitch that almost started an accidental nuclear response in 1983..."
-        )
-        keyword_hint = 'Return a 2-3 word Pexels/Pixabay search term matching the exact subject (e.g., "Cyber Security", "Hacker Code", "Server Room", "Matrix Code", "Bank Vault", "American Flag", "New York Night"). Be specific to the topic — avoid generic terms like Parkour.'
-        sfx_style    = "punchy, tech, modern US style — digital glitch, pop, and bass drops"
-        pace_guide   = "High energy. Use US slang, tech terminology, and suspenseful pacing. Hook must grab attention in the first 2 seconds."
-        
-        # Inject the specific user feedback for US retention
-        feedback += "\nUS & TECH RETENTION STRATEGY: Focus on Cybersecurity, Tech Heists, Rogue Code, and Bizarre US Anomalies. Use distinct hook archetypes (Reverse Logic, Secret Disclosure, High Stakes Loss). Never leave the core mystery unanswered!"
-    else:
-        niche_name, niche_focus = random.choice(GENERAL_SUB_NICHES)
-        print(f"  🎯 [TOPIC ROTATION] Assigned Sub-Niche: {niche_name}")
-        theme = (
-            f"DEEPLY OBSCURE and MIND-BLOWING facts with a dedicated focus today on [{niche_name}]: {niche_focus} "
-            f"NO SURFACE-LEVEL TRIVIA. The facts must be so niche and thoroughly researched that even subject matter enthusiasts would be surprised. DO NOT generate 'AI slop' listicles."
-        )
-        examples     = (
-            "- Why a 19th-century solar storm caused telegraph machines to send messages while completely unplugged...\n"
-            "- The classified Soviet project that accidentally created a lake so radioactive it could kill you in one hour...\n"
-            "- The bizarre psychological condition where the brain perceives loved ones as identical imposters (Capgras delusion)...\n"
-            "- How the CIA spent 20 million dollars training acoustic kitty spies, only for the first cat to be hit by a taxi...\n"
-            "- The physiological reason why human tears have different crystal structures depending on the emotion that caused them..."
-        )
-        keyword_hint = (
-            "A STRICTLY RELEVANT 2-word Pexels video search term that visually matches the topic.\n"
-            "Space/astronomy -> 'Space Nebula'. Ocean -> 'Deep Ocean'. Brain -> 'Human Brain'.\n"
-            "History -> 'Ancient Ruins'. Biology -> 'Microscope Cell'. Abstract/Tech -> 'Abstract Data'.\n"
-            "DO NOT default to 'Parkour' or generic gameplay. The B-roll MUST visually represent the topic.\n"
-            "Return ONLY the 2-word keyword. Also provide 2 highly specific backup_keywords."
-        )
-        sfx_style    = "cinematic, atmospheric — riser, whoosh, and subtle heartbeat effects for tension"
-        pace_guide   = "Build tension slowly but keep cuts fast. Drop the fact. Let voiceover breathe slightly, but maintain momentum."
+    niche_name, niche_focus = random.choice(ISLAMIC_SUB_NICHES)
+    print(f"  [TOPIC ROTATION] Islamic sub-niche: {niche_name}")
+    theme = (
+        "تذكير قرآني قصير يلمس القلب ويصنع سكينة، موجّه لجمهور خليجي. "
+        f"الزاوية: [{niche_name}] — {niche_focus} "
+        "المطلوب: فكرة واحدة صادقة تُذكّر الناس بالله بلطف، بلا وعظ مباشر ولا تخويف."
+    )
 
-    forbidden_str = "\n".join(f"• {t}" for t in used_topics) if used_topics else "(None recorded yet)"
+    # Topic requested by a user through the Telegram bot (/reel <topic>)
+    requested = (os.getenv("REEL_TOPIC") or "").strip()
+    if requested:
+        niche_name = "طلب المستخدم"
+        print(f"  [TOPIC OVERRIDE] User topic: {requested}")
+        theme = (
+            f"الموضوع المطلوب من المستخدم (التزم به حرفياً ولا تحِد عنه): {requested}\n"
+            "ابنِ التذكير القرآني كله حول هذا الموضوع بالضبط. اختر آية مناسبة له مع مرجعها الصحيح."
+        )
+
+    examples = (
+        "- «إذا ضاق صدرك... فاسمع هذه الآية.»\n"
+        "- «تعبان من التفكير؟ القرآن جاوب على سؤالك قبل ١٤٠٠ سنة.»\n"
+        "- «آية واحدة... تُطفئ الليل كله.»\n"
+        "- «ما تحتاج حلّاً لكل شي... تحتاج سكينة.»"
+    )
+    keyword_hint = (
+        "اختر كلمة بحث إنجليزية من ٢-٤ كلمات لمشاهد Pexels هادئة (سماء، بحر، جبال، غيوم، مسجد، نجوم). "
+        "مثال: 'peaceful mosque', 'sunset clouds', 'ocean calm', 'night sky stars', 'mountain sunrise'. "
+        "لا وجوه ولا أشخاص. واملأ backup_keywords بثلاث بدائل احتياطية."
+    )
+    sfx_style = "مؤثرات خفيفة جداً — انتقال ناعم (whoosh) وصوت صفحة، بلا موسيقى صاخبة."
+    pace_guide = "هدوء تام. لقطة كل ٣-٥ ثوانٍ. توقف بسيط قبل الآية وبعدها. بلا تسريع."
+    feedback += "\nهاشتاقات القناة الثابتة: #القرآن #تذكير #سكينة #رقائق #نور_اليقين #shorts"
+
+    forbidden_str = "\n".join(f"• {t}" for t in used_topics) if used_topics else "(لا شيء بعد)"
 
     prompt = build_master_prompt(
         category=category,
@@ -587,6 +595,9 @@ def generate_full_package(category, local_excludes=None):
                     # Add to excludes so it doesn't happen again
                     used_topics.append(package.get("topic"))
                     break
+
+                # Attach the exact Quran text + reference (was never called before)
+                package = _enrich_with_quran(package)
 
                 # Persist to Supabase (Enables Self-Healing Recovery)
                 db = _get_supabase()
