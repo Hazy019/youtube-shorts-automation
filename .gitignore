@@ -53,3 +53,12 @@ temp_props_*
 tests/
 test_*.py
 test_hook.py
+
+# Generated reels (local review queue)
+review/
+!package-lock.json
+
+
+hazy-remotion-cloud/public/media/*
+!hazy-remotion-cloud/public/media/.gitkeep
+

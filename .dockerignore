@@ -1,0 +1,16 @@
+.venv
+.git
+.github
+__pycache__
+*.pyc
+*.log
+.env
+review
+temp_render_*.mp4
+failed_recovery_*.json
+temp_recovery_*.json
+hazy-remotion-cloud/node_modules
+hazy-remotion-cloud/out
+hazy-remotion-cloud/public/media/*
+frontend/node_modules
+_*.py

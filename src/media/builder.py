@@ -159,6 +159,10 @@ def _do_local_render(input_props, total_frames, output_path="temp_render_local.m
             f"--duration={total_frames}",
             "--overwrite"
         ]
+        # RAM guard for small cloud containers: limit parallel frame rendering.
+        _conc = (os.getenv("REMOTION_CONCURRENCY") or "").strip()
+        if _conc:
+            cmd_tier1.append(f"--concurrency={_conc}")
 
         res = None
         try:
@@ -169,7 +173,7 @@ def _do_local_render(input_props, total_frames, output_path="temp_render_local.m
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                timeout=600  # 10 minute safety timeout
+                timeout=int(os.getenv("REMOTION_TIMEOUT", "900"))  # 15 min safety timeout
             )
         except subprocess.TimeoutExpired:
             print("  ⚠️ [TIER 1 TIMEOUT] Primary render exceeded 10m. Aborting process for safe fallback...", flush=True)

@@ -1,12 +1,9 @@
-name: Daily Hazy Chanel Factory
+﻿name: Daily Hazy Chanel Factory
 
 on:
   schedule:
-    # Off-peak minute (:14) avoids GitHub Actions :00/:30 cron queue spikes.
-    # 14:14 UTC = 9:14 AM EST / 10:14 AM EDT (10:14 PM GMT+8) -> YouTube publishes at 11:00 AM ET (8:00 AM PT)
-    - cron: '14 14 * * *'
-    # 22:14 UTC = 5:14 PM EST / 6:14 PM EDT (6:14 AM GMT+8) -> YouTube publishes at 7:00 PM ET (4:00 PM PT)
-    - cron: '14 22 * * *'
+    # Once daily (UTC). 16:14 UTC ~= 19:14 Gulf (AST, UTC+3).
+    - cron: '14 16 * * *'
   workflow_dispatch:
 
 # Prevents minute waste if a manual re-run or workflow_dispatch fires during a live run
@@ -25,7 +22,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      # setup-python@v5 has pip cache built-in — replaces the separate actions/cache step
+      # setup-python@v5 has pip cache built-in â€” replaces the separate actions/cache step
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
@@ -40,7 +37,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: 'hazy-remotion-cloud/package-lock.json'
 
-      # Auth Tokens — one per YouTube account
+      # Auth Tokens â€” one per YouTube account
       - name: Recreate Auth Tokens
         env:
           DRIVE_TOKEN:        ${{ secrets.DRIVE_TOKEN_JSON }}
@@ -59,10 +56,10 @@ jobs:
           echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}"             >> .env
           echo "SUPABASE_URL=${{ secrets.SUPABASE_URL }}"                 >> .env
           echo "SUPABASE_KEY=${{ secrets.SUPABASE_KEY }}"                 >> .env
-          # ELEVENLABS_API_KEY removed — Edge-TTS is the sole TTS engine
+          # ELEVENLABS_API_KEY removed â€” Edge-TTS is the sole TTS engine
           echo "PEXELS_API_KEY=${{ secrets.PEXELS_API_KEY }}"             >> .env
           echo "PIXABAY_API_KEY=${{ secrets.PIXABAY_API_KEY }}"           >> .env
-          # AWS Dependencies Commented Out — Switching to Zero Cost Local Render
+          # AWS Dependencies Commented Out â€” Switching to Zero Cost Local Render
           # echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}"       >> .env
           # echo "AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}" >> .env
           # echo "BUCKET_NAME=${{ secrets.BUCKET_NAME }}"                   >> .env
@@ -84,18 +81,20 @@ jobs:
           echo "META_INSTAGRAM_ID=${{ secrets.META_INSTAGRAM_ID }}"       >> .env
           echo "GITHUB_ACTIONS=true"                                       >> .env
 
-      # Verify Secrets — pure bash, zero pip, runs in <1s
+      # Verify Secrets â€” pure bash, zero pip, runs in <1s
       - name: Verify Critical Secrets
         run: |
           MISSING=()
           [ -z "${{ secrets.GEMINI_API_KEY }}"          ] && MISSING+=("GEMINI_API_KEY")
           [ -z "${{ secrets.SUPABASE_URL }}"            ] && MISSING+=("SUPABASE_URL")
-          # AWS Secrets commented out — zero cost local engine
+          # AWS Secrets commented out â€” zero cost local engine
           # [ -z "${{ secrets.AWS_ACCESS_KEY_ID }}"       ] && MISSING+=("AWS_ACCESS_KEY_ID")
           # [ -z "${{ secrets.AWS_SECRET_ACCESS_KEY }}"   ] && MISSING+=("AWS_SECRET_ACCESS_KEY")
           # [ -z "${{ secrets.BUCKET_NAME }}"             ] && MISSING+=("BUCKET_NAME")
           # [ -z "${{ secrets.SERVE_URL }}"               ] && MISSING+=("SERVE_URL")
-          [ -z "${{ secrets.PEXELS_API_KEY }}"          ] && MISSING+=("PEXELS_API_KEY")
+          if [ -z "${{ secrets.PEXELS_API_KEY }}" ] && [ -z "${{ secrets.PIXABAY_API_KEY }}" ]; then
+            MISSING+=("PEXELS_API_KEY_or_PIXABAY_API_KEY")
+          fi
           [ -z "${{ secrets.TOKEN_YOUTUBE_HAZY }}"      ] && MISSING+=("TOKEN_YOUTUBE_HAZY")
           [ -z "${{ secrets.TOKEN_YOUTUBE_US }}"        ] && MISSING+=("TOKEN_YOUTUBE_US")
           [ -z "${{ secrets.DRIVE_TOKEN_JSON }}"        ] && MISSING+=("DRIVE_TOKEN_JSON")
@@ -113,21 +112,21 @@ jobs:
           npm ci
           npx remotion browser ensure
 
-      # Install ffmpeg — crucial for trimming videos before S3 upload (saves minutes!)
+      # Install ffmpeg â€” crucial for trimming videos before S3 upload (saves minutes!)
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      # Dependencies — Edge-TTS only (no ElevenLabs), no pip upgrade needed
+      # Dependencies â€” Edge-TTS only (no ElevenLabs), no pip upgrade needed
       - name: Install Python Requirements
         run: pip install -r requirements.txt
 
-      # API Pre-flight — blocks factory if Pexels keys are dead (saves Gemini tokens)
+      # API Pre-flight â€” blocks factory if Pexels keys are dead (saves Gemini tokens)
       - name: Verify APIs (Pre-flight)
         run: python tools/verify_apis.py
 
-      # Meta Token Pre-flight — fail fast if PAGE_ACCESS_TOKEN is expired/stale
+      # Meta Token Pre-flight â€” fail fast if PAGE_ACCESS_TOKEN is expired/stale
       - name: Verify Meta Token (Pre-flight)
         run: python tools/verify_meta_token.py
 
@@ -138,3 +137,4 @@ jobs:
       # Main Factory
       - name: Run Factory
         run: python run_factory.py
+

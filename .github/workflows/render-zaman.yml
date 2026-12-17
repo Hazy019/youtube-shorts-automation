@@ -1,0 +1,89 @@
+name: Render Zaman Reel
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Darija topic (empty = random niche)"
+        required: false
+        default: ""
+      chat_id:
+        description: "Telegram chat id (0 = render only)"
+        required: false
+        default: "0"
+
+run-name: zaman-${{ inputs.chat_id }}-${{ github.run_number }}
+
+concurrency:
+  group: render-zaman
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hazy-remotion-cloud/package-lock.json
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python deps
+        run: pip install -q -r requirements.txt
+
+      - name: Install Remotion + headless Chrome
+        run: |
+          cd hazy-remotion-cloud
+          npm ci --no-audit --no-fund
+          npx remotion browser ensure
+
+      - name: Render
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          IMAGE_PROVIDERS: cloudflare
+          RENDER_MODE: local
+          SKIP_UPLOAD: "true"
+          REMOTION_CONCURRENCY: "2"
+          REMOTION_TIMEOUT: "1800"
+          ZAMAN_TTS_VOICE: ar-TN-HediNeural
+          REEL_TOPIC: ${{ inputs.topic }}
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: "1"
+        run: python -u run_zaman.py
+
+      - name: Send to Telegram
+        env:
+          ZAMAN_BOT_TOKEN: ${{ secrets.ZAMAN_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          python -u ci_send.py --chat-id "$CHAT_ID" --prefix zaman_ \
+            --token-env ZAMAN_BOT_TOKEN --emoji "📻" \
+            --tags "#زمان_أول #تونس #ذكريات #shorts"
+
+      - name: Upload artifact (backup copy)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zaman-reel-${{ github.run_number }}
+          path: review/*.mp4
+          retention-days: 3
+          if-no-files-found: ignore

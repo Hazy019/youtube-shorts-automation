@@ -3,9 +3,13 @@ import {
   useVideoConfig, interpolate, useCurrentFrame, spring, random, staticFile
 } from 'remotion';
 import React from 'react';
-import { loadFont } from "@remotion/google-fonts/BebasNeue";
+import { loadFont as loadBebas } from "@remotion/google-fonts/BebasNeue";
+import { loadFont as loadCairo } from "@remotion/google-fonts/Cairo";
 
-const { fontFamily } = loadFont();
+const { fontFamily: latinFont } = loadBebas();
+const { fontFamily: arabicFont } = loadCairo();
+const fontFamily = `${arabicFont}, ${latinFont}, sans-serif`;
+const isArabicText = (value: string) => /[؀-ۿ]/.test(value || "");
 
 // ── AUDIO VOLUME CONSTANTS ────────────────────────────────────────────────────
 // Voiceover at 1.0 is DOMINANT. SFX accent the edit — felt, not heard over VO.
@@ -23,6 +27,7 @@ interface Segment {
   position?: 'top' | 'center' | 'bottom';
   highlight_word?: string;
   visual_query?: string;
+  reference?: string;
 }
 
 interface EditorEffects {
@@ -300,6 +305,8 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
   const revealed = Math.floor(interpolate(frame, [0, 25], [0, chars], { extrapolateRight: 'clamp' }));
   const displayText = segment.text_effect === 'typewriter' ? segment.text.slice(0, revealed) : segment.text;
   const cursor = segment.text_effect === 'typewriter' && frame % 14 < 7 ? '_' : '';
+  const isArabic = isArabicText(displayText);
+  const dir = isArabic ? 'rtl' : 'ltr';
 
   // 5. GLOW: Pulsing neon cyan/gold outline shadow
   const glowIntensity = interpolate(frame % 24, [0, 12, 24], [10, 30, 10]);
@@ -309,12 +316,16 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
   const slideOpacity = interpolate(frame, [0, 5], [0, 1], { extrapolateRight: 'clamp' });
 
   // Dynamic font sizing
-  const words = displayText.split(' ').filter(w => w.length > 0);
+  const words = displayText.split(/\s+/).filter(w => w.length > 0);
   const wordCount = words.length;
   const maxCharInWord = words.length > 0 ? Math.max(...words.map(w => w.length)) : 1;
   let dynamicSize = maxCharInWord > 12 ? 80 : maxCharInWord > 9 ? 95 : wordCount > 2 ? 105 : 125;
+  if (isArabic) {
+    // Arabic glyphs are wider/taller; keep readable and avoid clipping
+    dynamicSize = Math.round(dynamicSize * 0.82);
+  }
   if (segment.role === 'hook') {
-    dynamicSize = Math.round(dynamicSize * 1.12);
+    dynamicSize = Math.round(dynamicSize * 1.08);
   }
 
   // Safe vertical positioning: Avoid top header (0-10%) and bottom metadata (70-100%)
@@ -327,13 +338,15 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
     ? '0 0 25px rgba(255,215,0,0.8), 0px 8px 28px rgba(0,0,0,0.98)' 
     : '0px 8px 28px rgba(0,0,0,0.98)';
 
-  const effect = segment.text_effect ?? 'pop';
+  const effect = isArabic ? 'pop' : (segment.text_effect ?? 'pop');
 
   if (effect === 'bounce') {
     transformStyle = `translateY(${bounceY}px)`;
   } else if (effect === 'glitch') {
-    transformStyle = `translateX(${glitchX + factShakeX}px)`;
-    textShadowStyle = isGlitching ? '4px 0px 0px #0FF, -4px 0px 0px #F0F' : '0px 8px 28px rgba(0,0,0,0.98)';
+    const gx = isArabic ? 0 : glitchX;
+    const fs = isArabic ? 0 : factShakeX;
+    transformStyle = `translateX(${gx + fs}px)`;
+    textShadowStyle = (!isArabic && isGlitching) ? '4px 0px 0px #0FF, -4px 0px 0px #F0F' : '0px 8px 28px rgba(0,0,0,0.98)';
   } else if (effect === 'glow') {
     transformStyle = `scale(${metricPop})`;
     textShadowStyle = `0 0 ${glowIntensity}px #00F0FF, 0 0 40px rgba(0,240,255,0.6), 0px 8px 28px rgba(0,0,0,0.98)`;
@@ -347,21 +360,23 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
       style={{
         justifyContent: 'center',
         alignItems: 'center',
+        flexDirection: 'column',
         padding: '0 80px', // Safe zone: 80px horizontal margin to clear right-side buttons
         top: yPos,
-        maxHeight: '25%', 
+        maxHeight: '30%', 
         height: 'auto',
         overflow: 'hidden',
       }}
     >
       <h1
+        dir={dir}
         style={{
           fontSize: `${dynamicSize}px`,
           textAlign: 'center',
           fontWeight: '900',
           fontFamily,
-          textTransform: 'uppercase',
-          WebkitTextStroke: '3px #000',
+          textTransform: isArabic ? 'none' : 'uppercase',
+          WebkitTextStroke: isArabic ? '1.5px #000' : '3px #000',
           textShadow: textShadowStyle,
           transform: transformStyle,
           opacity: opacityStyle,
@@ -369,14 +384,16 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
           flexWrap: 'wrap',
           justifyContent: 'center',
           gap: '16px',
-          lineHeight: 1.05,
+          lineHeight: isArabic ? 1.25 : 1.05,
+          direction: dir,
+          unicodeBidi: 'plaintext',
         }}
       >
-        {displayText.split(' ').map((word, i) => (
+        {displayText.split(/\s+/).filter(Boolean).map((word, i) => (
           <span
             key={i}
             style={{
-              color: word.toUpperCase() === segment.highlight_word?.toUpperCase()
+              color: word === segment.highlight_word || (!isArabic && word.toUpperCase() === segment.highlight_word?.toUpperCase())
                 ? '#FFD700'
                 : '#FFFFFF',
             }}
@@ -386,6 +403,22 @@ const AnimatedText: React.FC<{ segment: Segment; effects: EditorEffects }> = ({
         ))}
         {cursor && <span style={{ color: '#FFD700' }}>{cursor}</span>}
       </h1>
+      {segment.reference && (
+        <div
+          dir="rtl"
+          style={{
+            fontFamily,
+            fontSize: '32px',
+            fontWeight: 700,
+            color: 'rgba(255,255,255,0.9)',
+            textShadow: '0 2px 10px rgba(0,0,0,0.95)',
+            marginTop: '8px',
+            textAlign: 'center',
+          }}
+        >
+          📖 {segment.reference}
+        </div>
+      )}
     </AbsoluteFill>
   );
 };
@@ -441,12 +474,16 @@ const KaraokeCaption: React.FC<{ wordTimestamps: WordTimestamp[]; fps: number }>
   const windowEnd   = Math.min(wordTimestamps.length - 1, currentIdx + 4);
   const visible     = wordTimestamps.slice(windowStart, windowEnd + 1);
 
+  const sample = visible.map(v => v.word).join(' ');
+  const isArabic = isArabicText(sample);
+  const dir = isArabic ? 'rtl' : 'ltr';
+
   return (
     <AbsoluteFill
       style={{
         justifyContent: 'flex-end',
         alignItems: 'center',
-        paddingBottom: '210px', // Safe Zone: Above YouTube Shorts mobile title/avatar bar
+        paddingBottom: '270px', // Safe Zone: moved up, above YouTube Shorts mobile title/avatar bar
         paddingLeft: '40px',
         paddingRight: '60px',   // Safe Zone: Clear of right-side like/comment stack
         pointerEvents: 'none',
@@ -454,6 +491,7 @@ const KaraokeCaption: React.FC<{ wordTimestamps: WordTimestamp[]; fps: number }>
       }}
     >
       <div
+        dir={dir}
         style={{
           background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.80) 100%)',
           borderRadius: '16px',
@@ -463,6 +501,8 @@ const KaraokeCaption: React.FC<{ wordTimestamps: WordTimestamp[]; fps: number }>
           justifyContent: 'center',
           gap: '10px',
           maxWidth: '88%',
+          direction: dir,
+          unicodeBidi: 'plaintext',
         }}
       >
         {visible.map((w, i) => {
@@ -480,17 +520,17 @@ const KaraokeCaption: React.FC<{ wordTimestamps: WordTimestamp[]; fps: number }>
               key={absIdx}
               style={{
                 fontFamily,
-                fontSize:   isCurrent ? '52px' : '42px',
+                fontSize:   isCurrent ? (isArabic ? '58px' : '52px') : (isArabic ? '46px' : '42px'),
                 fontWeight: isCurrent ? '900' : isPast ? '600' : '500',
                 color:      isCurrent ? '#FFD700' : isPast ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.80)',
-                textTransform: 'uppercase',
+                textTransform: isArabic ? 'none' : 'uppercase',
                 textShadow: isCurrent
                   ? '0 0 20px rgba(255,215,0,0.9), 0 4px 12px rgba(0,0,0,0.9)'
                   : '0 2px 8px rgba(0,0,0,0.7)',
                 WebkitTextStroke: isCurrent ? '1px rgba(0,0,0,0.5)' : 'none',
                 transform:  `scale(${pulse})`,
                 transition: 'color 0.05s, font-size 0.05s',
-                lineHeight: 1.1,
+                lineHeight: isArabic ? 1.35 : 1.1,
               }}
             >
               {w.word}
